@@ -2,7 +2,7 @@
 
 **A voice-first medication adherence system designed to help elderly people in India manage their daily medicines with less dependence on reading, typing, or navigating complicated applications.**
 
-**Live Demo:** <demo link>
+**Live Demo:** <https://dawaisunao.vercel.app/>
 
 ---
 

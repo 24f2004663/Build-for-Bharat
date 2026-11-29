@@ -1,97 +1,267 @@
-# DawaiSunao
+# DawaiSunao – Medication Adherence Through Voice
 
-**Voice-First Medication Adherence Assistant for Elderly Indians & Their Caregivers**  
-*Build for Bharat Hackathon – Round 2 Submission*
+**A voice-first medication adherence system designed to help elderly people in India manage their daily medicines with less dependence on reading, typing, or navigating complicated applications.**
 
-> **Demonstration Prototype Notice:** DawaiSunao is a working demonstration prototype. Voice calls, telephony callbacks, and WhatsApp caregiver notifications are simulated in-browser, and data is persisted locally in browser `LocalStorage`. It is not a certified medical device and does not prescribe medicines or modify dosages.
-
----
-
-## Core Capabilities
-
-1. **Caregiver Dashboard (`/`)**
-   - Displays active senior profile, preferred voice language (`en-IN`, `hi-IN`, `ta-IN`), today's adherence summary, chronological medication schedule, upcoming reminders, caregiver notifications, and urgent health-concern banners.
-   - Pre-seeded with realistic demonstration data (`Lakshmi Narayanan` / `"Amma"`, `Metformin 500mg`, `Amlodipine 5mg`, `Atorvastatin 10mg`, plus an unverified `Cholecalciferol 60,000 IU` draft).
-
-2. **Medication Setup & Verification (`/setup`)**
-   - Register new senior profiles with spoken greeting name, age, preferred voice language, and caregiver phone number.
-   - Add medications with dosage, `HH:MM` schedule, meal relation (`before_food`, `after_food`, `no_meal_relation`), caregiver-confirmed visual description (e.g., tablet color/strip), and mandatory **Caregiver Verification** gate.
-   - **Safety Gate:** Unverified entries remain drafts and cannot activate reminders.
-   - **Optional Prescription Draft Helper:** Parses pasted prescription text into unverified form drafts via `/api/prescription-draft` (uses `gemini-3.8-flash` when `GEMINI_API_KEY` or `API_KEY` is configured on the server; falls back deterministically offline with zero keys).
-
-3. **Senior Voice Interface & Simulated Call (`/senior`)**
-   - Senior-first high-contrast UI with extra-large text, oversized microphone button, accessible listening waveform indicator, and one-tap language pills (`English (India)`, `हिन्दी`, `தமிழ்`).
-   - Speaks reminders slowly (~`0.8x` rate) via Browser `SpeechSynthesis` and listens via Browser Web `SpeechRecognition` with graceful error handling and large tactile fallback buttons + text utterance testing + evaluator scenario buttons.
-
-4. **Deterministic Adherence Engine & Caregiver Alerts (`/alerts`)**
-   - Classifies `TAKEN`, `DELAYED`, `HEALTH_CONCERN`, and `UNCONFIRMED` across Hindi, Tamil, Indian English, and Hinglish without requiring any external API key.
-   - **Health Concern Precedence:** Symptom reports (e.g., `"Haan le li par chakkar aa raha hai"` or `"சாப்பிட்டேன் ஆனா தலை சுத்துது"`) strictly override positive confirmation and dispatch a high-priority caregiver alert with non-diagnostic care guidance and a one-tap `tel:` call button.
-   - **Delay Preservation:** `DELAYED` responses record the event while keeping the original prescribed schedule and dosage unchanged.
-   - **Duplicate Confirmation Guard:** Repeat `TAKEN` confirmations for the same reminder/day do not create duplicate adherence events.
-   - **Two-Callback Escalation:** Two unanswered or unconfirmed attempts trigger a high-priority caregiver escalation alert and simulated WhatsApp notification log.
+**Live Demo:** <demo link>
 
 ---
 
-## Tech Stack
+## The Problem
 
-- **Framework:** Next.js 15 (App Router, `output: 'standalone'`), React 19, TypeScript
-- **Styling & Icons:** Tailwind CSS v3.4, `lucide-react`
-- **Voice & Persistence:** Browser Web Speech API (`SpeechRecognition` + `SpeechSynthesis`), `LocalStorage`
-- **Testing:** Vitest, Testing Library, Playwright Core (headless Chromium E2E)
-- **Containerization:** Docker & Docker Compose (multi-stage `node:22-alpine`)
+For many elderly people, especially those with limited literacy or difficulty using smartphones, remembering and taking medicines on time can be challenging.
+
+Traditional medication reminder applications rely heavily on text, notifications, and manual interaction. These approaches are not always accessible to seniors who are more comfortable speaking in their native language.
+
+Missed doses, delayed medication and unnoticed health concerns can also create anxiety for family members who cannot always be physically present.
+
+## Our Solution
+
+DawaiSunao makes medication reminders conversational.
+
+Instead of expecting seniors to navigate an application, it uses simple voice interactions to remind them about their medicines, understand their responses, and keep caregivers informed.
+
+The goal is simple: **medication management should be accessible through conversation, not complicated interfaces.**
+
+## Key Features
+
+### 1. Voice-First Interaction
+- Designed around natural spoken conversations.
+- Supports English, Hindi, Tamil and Hinglish interaction scenarios.
+- Uses browser speech capabilities for speech input and audio output.
+- Large, accessible controls for elderly users.
+
+### 2. Prescription Assistance
+- Accepts prescription information for medication setup.
+- Uses AI-assisted prescription drafting where configured.
+- Recognises common prescription abbreviations such as OD, BD, TDS, HS, PC and AC.
+- Produces structured medication schedules for caregiver review.
+- Keeps AI-generated medication information unverified until caregiver confirmation.
+
+### 3. Medication Reminders
+- Displays medication schedules and upcoming reminders.
+- Uses simple descriptions to help seniors identify their medicines.
+- Supports medication confirmation and delayed responses.
+
+### 4. Intelligent Response Recognition
+
+DawaiSunao recognises four important response categories:
+
+| Intent | Meaning |
+|---|---|
+| TAKEN | Medication confirmed as taken |
+| DELAYED | Patient intends to take it later |
+| HEALTH_CONCERN | Patient reports a health concern |
+| UNCONFIRMED | Response is unclear or unavailable |
+
+Health concerns take priority over positive medication confirmations.
+
+### 5. Caregiver Monitoring
+- Medication adherence ledger.
+- Pending and missed medication states.
+- Caregiver alert dashboard.
+- Priority escalation for health concerns and repeated unanswered reminders.
+- One-tap caregiver calling interface.
 
 ---
 
-## Running Locally (No `.env` or API Keys Required)
+## How It Works
+
+1. **Caregiver Setup:** A family member registers the senior and adds their medication schedule.
+2. **Medication Verification:** The caregiver reviews and verifies the medication information.
+3. **Voice Reminder:** The senior receives a simple medication reminder.
+4. **Spoken Response:** The senior responds naturally, for example, "Haan, le li" or "Baad mein loongi."
+5. **Intent Recognition:** DawaiSunao classifies the response into an appropriate category.
+6. **Adherence Update:** The medication ledger reflects the recorded event.
+7. **Caregiver Escalation:** Health concerns and repeated unanswered reminders generate priority alerts.
+
+---
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js, React, TypeScript |
+| Styling | Tailwind CSS |
+| AI Integration | Google Gemini API |
+| Speech Interaction | Browser Web Speech APIs |
+| Intent Recognition | Deterministic response classification |
+| Data Persistence | Browser LocalStorage (prototype) |
+| Deployment | Vercel |
+| Version Control | GitHub |
+
+*The exact capabilities available depend on browser support and configured external services.*
+
+## Architecture Overview
+
+```text
+        CAREGIVER
+            |
+            v
+     Medication Setup
+            |
+            v
+   Medication Verification
+            |
+            v
+     DawaiSunao System
+            |
+            v
+    Voice Reminder Interface
+            |
+            v
+     Senior's Response
+            |
+            v
+     Intent Recognition
+            |
+     +------+------+
+     |      |      |
+   TAKEN  DELAYED  HEALTH CONCERN
+     |      |      |
+     v      v      v
+   Ledger  Ledger  Priority Alert
+     |      |      |
+     +------+------+
+            |
+            v
+      Caregiver Dashboard
+```
+
+## Getting Started
 
 ### Prerequisites
-- Node.js 20+ (tested on `v22.15.1`) and npm 10+
 
-### Install, Build, and Start
+- Node.js (LTS recommended)
+- npm
+- Git
+- Google Gemini API key (optional, for AI-assisted prescription functionality)
+
+### Installation
+
+Clone the repository:
+
 ```bash
-npm install
-npm run build
-npm run start
+git clone <repository-url>
 ```
-Open [http://localhost:3000](http://localhost:3000).
 
-### Development Mode
+Navigate into the project:
+
+```bash
+cd DawaiSunao
+```
+
+Install dependencies:
+
+```bash
+npm ci
+```
+
+### Environment Configuration
+
+Create a `.env.local` file in the project root.
+
+Add the Gemini API key using the exact server-side environment variable expected by the application.
+
+For example:
+
+```env
+GEMINI_API_KEY=your_gemini_api_key
+```
+
+Never expose API credentials through client-side environment variables or commit `.env.local` to GitHub.
+
+### Run Locally
+
 ```bash
 npm run dev
 ```
 
-### Optional Environment Variables
-DawaiSunao runs completely deterministically with **no `.env` file**.  
-If you want optional AI-assisted prescription note drafting (`gemini-3.8-flash`), copy `.env.example` to `.env` and add `GEMINI_API_KEY` (or `API_KEY`):
-```bash
-cp .env.example .env
+Open:
+
+```text
+http://localhost:3000
 ```
 
----
-
-## Running Automated Tests
+### Production Build
 
 ```bash
-# TypeScript check, ESLint check, and Vitest unit + integration + UI tests
-npm run typecheck
-npm run lint
-npm test
-
-# Production build + headless Chromium E2E verification (start server first)
 npm run build
-npm run start
-# In a second terminal:
-npm run test:e2e
+npm start
 ```
 
 ---
 
-## Running with Docker Compose
+## Project Structure
 
-No `.env` file or secret keys are required; `.dockerignore` excludes local `.env` files.
-
-```bash
-docker compose config
-docker compose up --build
+```text
+DawaiSunao/
+│
+├── src/
+│   ├── app/
+│   │   ├── page.tsx
+│   │   ├── setup/
+│   │   ├── senior/
+│   │   ├── alerts/
+│   │   └── api/
+│   │
+│   ├── components/
+│   ├── lib/
+│   ├── context/
+│   └── types/
+│
+├── scripts/
+├── public/
+├── package.json
+├── package-lock.json
+├── Dockerfile
+├── docker-compose.yml
+├── .env.example
+└── README.md
 ```
-The application is exposed on [http://localhost:3000](http://localhost:3000) with a container healthcheck at `/api/health`.
+
+*Directory names may vary slightly with the current implementation.*
+
+## Current Prototype Scope
+
+DawaiSunao is a working prototype demonstrating the core medication adherence workflow.
+
+The following distinctions are important:
+
+- Medication reminders and adherence interactions are demonstrated through the application.
+- Browser speech capabilities depend on device and browser support.
+- Automated PSTN calls and actual WhatsApp message delivery require external service integrations and are not represented as live delivery in the prototype.
+- Prescription parsing is an assistance feature, not a substitute for pharmacist or caregiver verification.
+- Browser LocalStorage is suitable for a local demonstration but is not a production-grade, synchronised patient database.
+
+## Future Roadmap
+
+- Real-time multilingual speech processing.
+- Reliable outbound telephony integration.
+- WhatsApp Business API integration for caregiver notifications.
+- Secure cloud-based patient and medication storage.
+- Synchronisation across caregiver and patient devices.
+- Improved prescription recognition and medication verification.
+- Pilot deployment with elderly users and their families.
+
+## Impact
+
+DawaiSunao aims to make everyday medication management easier for elderly people while giving family caregivers better visibility into medication adherence and reported concerns.
+
+Success will be measured through:
+- Medication adherence rates.
+- Reduction in missed or unconfirmed reminders.
+- Successful voice interaction rates.
+- Caregiver response times.
+- Feedback from elderly users and caregivers.
+
+## Built For
+
+**Build for Bharat – Scaler × Wispr Flow Hackathon**
+
+Healthcare Access
+
+---
+
+**DawaiSunao**
+
+*Because remembering your medicine should be as simple as having a conversation.*

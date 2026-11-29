@@ -1,0 +1,49 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Testing
+/coverage
+/playwright-report
+/test-results
+
+# Next.js
+/.next/
+/out/
+
+# Production
+/build
+
+# Misc
+.DS_Store
+*.pem
+
+# Debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local env files
+.env
+.env*.local
+
+# QA evidence & release archives
+/artifacts/
+/DawaiSunao-Final-Submission/
+DawaiSunao-Final-Submission.zip
+QA_REPORT.md
+TEST_REPORT.md
+DEFECT_LOG.md
+PROJECT_STATUS.md
+DEMO_SCRIPT.md
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+

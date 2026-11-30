@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
   let mimeType = 'image/jpeg';
   let isSample = false;
   let sampleTag = '';
+  let clientApiKey = request.headers.get('x-gemini-api-key')?.trim() || '';
 
   const contentType = request.headers.get('content-type') || '';
 
@@ -35,6 +36,8 @@ export async function POST(request: NextRequest) {
       const formData = await request.formData();
       const file = (formData.get('prescriptionImage') || formData.get('file')) as File | null;
       sampleTag = (formData.get('samplePreset') as string) || '';
+      const formKey = (formData.get('apiKey') as string) || '';
+      if (formKey) clientApiKey = formKey.trim();
 
       if (!file && !sampleTag) {
         return NextResponse.json(
@@ -69,7 +72,10 @@ export async function POST(request: NextRequest) {
         imageBase64?: string;
         mimeType?: string;
         samplePreset?: string;
+        apiKey?: string;
       };
+
+      if (body.apiKey) clientApiKey = body.apiKey.trim();
 
       if (body.samplePreset) {
         isSample = true;
@@ -107,16 +113,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, ...fallback });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+  const apiKey =
+    clientApiKey ||
+    process.env.GEMINI_API_KEY ||
+    process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
+    process.env.API_KEY;
+
   if (!apiKey) {
     const fallback = parsePrescriptionImageLocally();
     fallback.warning =
-      'Zero-Key Safe Engine: OCR ran in deterministic simulation mode. Connect GEMINI_API_KEY for live vision extraction.';
+      'Zero-Key Safe Engine: OCR ran in deterministic simulation mode. Connect Gemini API key for live vision extraction.';
     return NextResponse.json({ success: true, ...fallback });
   }
 
-  // Try Gemini Vision models (gemini-2.5-flash / gemini-1.5-flash)
+  // Try Gemini Vision models (gemini-2.5-flash / gemini-1.5-flash / gemini-2.0-flash)
   const candidateModels = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash'];
+  let lastErrorDetail = '';
   
   for (const model of candidateModels) {
     try {
@@ -144,7 +156,7 @@ export async function POST(request: NextRequest) {
       ].join('\n');
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 14000);
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -173,6 +185,8 @@ export async function POST(request: NextRequest) {
       clearTimeout(timer);
 
       if (!response.ok) {
+        const errorText = await response.text();
+        lastErrorDetail = `Gemini ${model} returned ${response.status}: ${errorText.slice(0, 150)}`;
         continue; // Try next model
       }
 
@@ -185,7 +199,10 @@ export async function POST(request: NextRequest) {
       };
 
       const rawJson = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawJson) continue;
+      if (!rawJson) {
+        lastErrorDetail = `Gemini ${model} returned empty response`;
+        continue;
+      }
 
       const parsed = JSON.parse(rawJson) as {
         rawOcrText?: string;
@@ -219,17 +236,19 @@ export async function POST(request: NextRequest) {
         source: 'gemini-vision-ocr',
         rawOcrText: parsed.rawOcrText || '',
         warning:
-          'Vision OCR successful. Caregiver verification required for all extracted prescription entries.',
+          'Vision OCR successful (Gemini 2.5 Flash). Caregiver verification required for all extracted prescription entries.',
         medications: meds.length > 0 ? meds : parsePrescriptionImageLocally().medications,
       });
-    } catch {
+    } catch (err) {
+      lastErrorDetail = err instanceof Error ? err.message : String(err);
       continue;
     }
   }
 
   // Fallback if all Gemini models fail or network unavailable
   const fallback = parsePrescriptionImageLocally();
-  fallback.warning =
-    'Offline Fallback: Prescription OCR ran safely using clinical deterministic heuristic.';
+  fallback.warning = `Offline Fallback: Prescription OCR ran safely using clinical deterministic heuristic.${
+    lastErrorDetail ? ` (Diagnostic: ${lastErrorDetail})` : ''
+  }`;
   return NextResponse.json({ success: true, ...fallback });
 }

@@ -6,7 +6,7 @@ import {
 import { isValidTime24 } from '@/lib/dateUtils';
 import { MealRelation } from '@/types/domain';
 
-const GEMINI_MODEL = 'gemini-3.8-flash';
+const CANDIDATE_MODELS = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash'];
 const MAX_PRESCRIPTION_TEXT_LENGTH = 4000;
 
 function sanitizeMealRelation(value: unknown): MealRelation {
@@ -61,77 +61,82 @@ export async function POST(request: NextRequest) {
   }
 
   const localFallback = parsePrescriptionNoteLocally(rawText);
-  const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
+  const clientKey = request.headers.get('x-gemini-api-key')?.trim();
+  const apiKey = clientKey || process.env.GEMINI_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.API_KEY;
 
   if (!apiKey) {
     return NextResponse.json(localFallback);
   }
 
-  try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-      apiKey
-    )}`;
+  for (const model of CANDIDATE_MODELS) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`;
 
-    const prompt = [
-      'Extract a structured UNVERIFIED medication draft from the caregiver-provided prescription text below.',
-      'Rules: Do not invent missing dosages or prescribe new drugs. Return strict JSON with keys:',
-      'name (string), friendlyLabel (string), dosage (string), scheduledTime (HH:MM 24h), mealRelation ("before_food" | "after_food" | "no_meal_relation"), visualDescription (string).',
-      `Prescription text: """${rawText.slice(0, 1200)}"""`,
-    ].join('\n');
+      const prompt = [
+        'Extract a structured UNVERIFIED medication draft from the caregiver-provided prescription text below.',
+        'Rules: Do not invent missing dosages or prescribe new drugs. Return strict JSON with keys:',
+        'name (string), friendlyLabel (string), dosage (string), scheduledTime (HH:MM 24h), mealRelation ("before_food" | "after_food" | "no_meal_relation"), visualDescription (string).',
+        `Prescription text: """${rawText.slice(0, 1200)}"""`,
+      ].join('\n');
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
-    clearTimeout(timer);
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+      clearTimeout(timer);
 
-    if (!response.ok) {
-      return NextResponse.json(localFallback);
+      if (!response.ok) {
+        continue;
+      }
+
+      const payload = (await response.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const jsonText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!jsonText) {
+        continue;
+      }
+
+      const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+      const draft: ParsedPrescriptionDraft = {
+        name: sanitizeField(parsed.name, localFallback.name, 120),
+        friendlyLabel: sanitizeField(parsed.friendlyLabel, localFallback.friendlyLabel, 120),
+        dosage: sanitizeField(parsed.dosage, localFallback.dosage, 80),
+        scheduledTime:
+          typeof parsed.scheduledTime === 'string' && isValidTime24(parsed.scheduledTime)
+            ? parsed.scheduledTime.trim()
+            : localFallback.scheduledTime,
+        mealRelation: sanitizeMealRelation(parsed.mealRelation),
+        visualDescription: sanitizeField(
+          parsed.visualDescription,
+          localFallback.visualDescription,
+          240
+        ),
+        source: 'gemini-draft',
+        warning:
+          'AI-assisted unverified draft (Gemini 2.5 Flash). Caregiver MUST verify all fields against the physical prescription before activation.',
+      };
+
+      return NextResponse.json(draft);
+    } catch {
+      continue;
     }
-
-    const payload = (await response.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const jsonText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!jsonText) {
-      return NextResponse.json(localFallback);
-    }
-
-    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
-    const draft: ParsedPrescriptionDraft = {
-      name: sanitizeField(parsed.name, localFallback.name, 120),
-      friendlyLabel: sanitizeField(parsed.friendlyLabel, localFallback.friendlyLabel, 120),
-      dosage: sanitizeField(parsed.dosage, localFallback.dosage, 80),
-      scheduledTime:
-        typeof parsed.scheduledTime === 'string' && isValidTime24(parsed.scheduledTime)
-          ? parsed.scheduledTime.trim()
-          : localFallback.scheduledTime,
-      mealRelation: sanitizeMealRelation(parsed.mealRelation),
-      visualDescription: sanitizeField(
-        parsed.visualDescription,
-        localFallback.visualDescription,
-        240
-      ),
-      source: 'gemini-3.8-flash',
-      warning:
-        'AI-assisted unverified draft (gemini-3.8-flash). Caregiver MUST verify all fields against the physical prescription before activation.',
-    };
-
-    return NextResponse.json(draft);
-  } catch {
-    return NextResponse.json(localFallback);
   }
+
+  return NextResponse.json(localFallback);
 }

@@ -7,7 +7,7 @@ export interface ParsedPrescriptionDraft {
   scheduledTime: string;
   mealRelation: MealRelation;
   visualDescription: string;
-  source: 'gemini-3.8-flash' | 'gemini-vision-ocr' | 'deterministic-fallback';
+  source: 'gemini-3.8-flash' | 'gemini-vision-ocr' | 'deterministic-fallback' | 'gemini-draft' | 'gemini-2.5-flash';
   warning: string;
   rawOcrText?: string;
 }

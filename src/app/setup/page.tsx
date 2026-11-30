@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   FileText,
+  Key,
   Pill,
   RefreshCw,
   ShieldAlert,
@@ -78,6 +79,39 @@ export default function MedicationSetupPage() {
   const [prescriptionText, setPrescriptionText] = useState('');
   const [draftLoading, setDraftLoading] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
+
+  // Gemini API Key config (persisted in localStorage)
+  const [apiKey, setApiKey] = useState('');
+  const [inputKey, setInputKey] = useState('');
+  const [showKeyConfig, setShowKeyConfig] = useState(false);
+  const [keySavedMsg, setKeySavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('gemini_api_key') || '';
+      if (stored) {
+        setApiKey(stored);
+        setInputKey(stored);
+      }
+    } catch {}
+  }, []);
+
+  function handleSaveApiKey(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = inputKey.trim();
+    setApiKey(clean);
+    try {
+      if (clean) {
+        localStorage.setItem('gemini_api_key', clean);
+        setKeySavedMsg('Gemini API key saved.');
+      } else {
+        localStorage.removeItem('gemini_api_key');
+        setKeySavedMsg('Gemini API key removed.');
+      }
+      setTimeout(() => setKeySavedMsg(null), 3000);
+    } catch {}
+    setShowKeyConfig(false);
+  }
 
   const patientMedications = useMemo(() => {
     const schedByMed = new Map(state.schedules.map((s) => [s.medicationId, s]));
@@ -217,7 +251,7 @@ export default function MedicationSetupPage() {
     setOcrLoading(true);
     setOcrNotice(null);
     try {
-      const payload: { imageBase64?: string; mimeType?: string; samplePreset?: string } = {};
+      const payload: { imageBase64?: string; mimeType?: string; samplePreset?: string; apiKey?: string } = {};
       if (presetTag) {
         payload.samplePreset = presetTag;
       } else if (ocrBase64) {
@@ -229,9 +263,15 @@ export default function MedicationSetupPage() {
         return;
       }
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey.trim()) {
+        headers['x-gemini-api-key'] = apiKey.trim();
+        payload.apiKey = apiKey.trim();
+      }
+
       const response = await fetch('/api/prescription-ocr', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
 
@@ -267,10 +307,15 @@ export default function MedicationSetupPage() {
     setDraftLoading(true);
     setDraftNotice(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (apiKey.trim()) {
+        headers['x-gemini-api-key'] = apiKey.trim();
+      }
+
       const response = await fetch('/api/prescription-draft', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prescriptionText }),
+        headers,
+        body: JSON.stringify({ prescriptionText, apiKey: apiKey.trim() }),
       });
       if (!response.ok) {
         setDraftNotice('Could not extract draft fields; please enter fields manually.');
@@ -333,11 +378,26 @@ export default function MedicationSetupPage() {
 
           {/* PRESCRIPTION INGESTION SUITE: OCR + TEXT ASSISTANT */}
           <div className="mb-5 rounded-xl border border-clinical-border bg-slate-50 p-4">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-clinical-ink">
-                <Sparkles className="h-4 w-4 text-clinical-lavender" aria-hidden="true" />
-                Prescription Ingestion Suite
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5 mb-3">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-clinical-ink">
+                  <Sparkles className="h-4 w-4 text-clinical-lavender" aria-hidden="true" />
+                  Prescription Ingestion Suite
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowKeyConfig((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    apiKey
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                  }`}
+                  title="Configure Google Gemini Vision AI API Key"
+                >
+                  <Key className="h-3 w-3" aria-hidden="true" />
+                  {apiKey ? 'Gemini 2.5 Active' : 'Connect Gemini API Key'}
+                </button>
+              </div>
               <div className="flex gap-1 rounded-lg bg-slate-200/70 p-0.5">
                 <button
                   type="button"
@@ -365,6 +425,59 @@ export default function MedicationSetupPage() {
                 </button>
               </div>
             </div>
+
+            {/* GEMINI API KEY DRAWER */}
+            {showKeyConfig && (
+              <form onSubmit={handleSaveApiKey} className="mb-3 rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-clinical-ink">Google Gemini API Key Setup</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowKeyConfig(false)}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Connect your Google AI Studio API key to enable live Gemini 2.5 Flash Multimodal Vision for handwritten prescription scanning. Saved locally in your browser.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    placeholder="AIzaSy..."
+                    value={inputKey}
+                    onChange={(e) => setInputKey(e.target.value)}
+                    className="flex-1 rounded-md border border-slate-300 px-2.5 py-1 text-xs focus:border-clinical-blue focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-md bg-clinical-blue px-3 py-1 font-semibold text-white hover:bg-blue-600"
+                  >
+                    Save
+                  </button>
+                  {apiKey && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInputKey('');
+                        setApiKey('');
+                        try {
+                          localStorage.removeItem('gemini_api_key');
+                        } catch {}
+                        setShowKeyConfig(false);
+                      }}
+                      className="rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-100"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+            {keySavedMsg && (
+              <div className="mb-2 text-xs text-emerald-600 font-medium">✓ {keySavedMsg}</div>
+            )}
 
             {/* TAB 1: PRESCRIPTION PHOTO OCR */}
             {ingestionTab === 'ocr' && (

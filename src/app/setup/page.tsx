@@ -395,7 +395,7 @@ export default function MedicationSetupPage() {
                   title="Configure Google Gemini Vision AI API Key"
                 >
                   <Key className="h-3 w-3" aria-hidden="true" />
-                  {apiKey ? 'Gemini 2.5 Active' : 'Connect Gemini API Key'}
+                  {apiKey ? 'Gemini Vision Active' : 'Connect Gemini API Key'}
                 </button>
               </div>
               <div className="flex gap-1 rounded-lg bg-slate-200/70 p-0.5">

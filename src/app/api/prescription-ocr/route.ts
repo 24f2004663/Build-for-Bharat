@@ -113,6 +113,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, ...fallback });
   }
 
+  // Ensure clean base64 data without whitespace
+  base64Data = base64Data.replace(/\s+/g, '');
+
   const apiKey =
     clientApiKey ||
     process.env.GEMINI_API_KEY ||
@@ -126,8 +129,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, ...fallback });
   }
 
-  // Try Gemini Vision models (gemini-2.5-flash / gemini-1.5-flash / gemini-2.0-flash)
-  const candidateModels = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash'];
+  // Try production Gemini Vision models in Google AI Studio
+  const candidateModels = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'];
   let lastErrorDetail = '';
   
   for (const model of candidateModels) {
@@ -156,7 +159,7 @@ export async function POST(request: NextRequest) {
       ].join('\n');
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 14000);
+      const timer = setTimeout(() => controller.abort(), 18000);
 
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -167,8 +170,8 @@ export async function POST(request: NextRequest) {
             {
               parts: [
                 {
-                  inline_data: {
-                    mime_type: mimeType,
+                  inlineData: {
+                    mimeType: mimeType,
                     data: base64Data,
                   },
                 },
@@ -204,7 +207,12 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      const parsed = JSON.parse(rawJson) as {
+      let cleanedJson = rawJson.trim();
+      if (cleanedJson.startsWith('```')) {
+        cleanedJson = cleanedJson.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      }
+
+      const parsed = JSON.parse(cleanedJson) as {
         rawOcrText?: string;
         medications?: Array<{
           name?: string;
@@ -235,8 +243,7 @@ export async function POST(request: NextRequest) {
         success: true,
         source: 'gemini-vision-ocr',
         rawOcrText: parsed.rawOcrText || '',
-        warning:
-          'Vision OCR successful (Gemini 2.5 Flash). Caregiver verification required for all extracted prescription entries.',
+        warning: `Vision OCR successful (${model}). Caregiver verification required for all extracted prescription entries.`,
         medications: meds.length > 0 ? meds : parsePrescriptionImageLocally().medications,
       });
     } catch (err) {

@@ -6,7 +6,7 @@ import {
 import { isValidTime24 } from '@/lib/dateUtils';
 import { MealRelation } from '@/types/domain';
 
-const CANDIDATE_MODELS = ['gemini-2.5-flash', 'gemini-1.5-flash', 'gemini-2.0-flash'];
+const CANDIDATE_MODELS = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'];
 const MAX_PRESCRIPTION_TEXT_LENGTH = 4000;
 
 function sanitizeMealRelation(value: unknown): MealRelation {

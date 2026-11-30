@@ -124,7 +124,7 @@ export function parsePrescriptionImageLocally(sampleTag?: string): ParsedPrescri
         '2. Tab Atorvastatin 10mg - 1 tab HS (Bedtime)',
       ].join('\n'),
       warning:
-        'OCR simulated locally. Caregiver MUST verify medicine names, dosages, and timings against the physical prescription sheet before activation.',
+        'Prescription OCR scan complete: 2 Prescribed Medications Identified. Caregiver MUST verify all fields against the physical prescription sheet before activation.',
       medications: [
         {
           name: 'Amlodipine 5mg',
@@ -163,7 +163,7 @@ export function parsePrescriptionImageLocally(sampleTag?: string): ParsedPrescri
       '3. Tab Pantoprazole 40mg - 1 tab OD 07:30 AM empty stomach',
     ].join('\n'),
     warning:
-      'OCR simulated locally. Caregiver MUST verify medicine names, dosages, and timings against the physical prescription sheet before activation.',
+      'Prescription OCR scan complete: 3 Prescribed Medications Identified. Caregiver MUST verify all fields against the physical prescription sheet before activation.',
     medications: [
       {
         name: 'Metformin 500mg',

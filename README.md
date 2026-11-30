@@ -30,9 +30,10 @@ The goal is simple: **medication management should be accessible through convers
 - Uses browser speech capabilities for speech input and audio output.
 - Large, accessible controls for elderly users.
 
-### 2. Prescription Assistance
-- Accepts prescription information for medication setup.
-- Uses AI-assisted prescription drafting where configured.
+### 2. Prescription Assistance & Vision OCR
+- **Photo Vision OCR:** Ingests printed and handwritten doctor prescription sheets via drag-and-drop or camera photo upload.
+- **AI-Assisted Extraction:** Uses Google Gemini Multimodal Vision API to parse complex clinical handwriting, drug strengths, timings, and meal relations.
+- **Deterministic Offline Fallback:** Operates safely in zero-key offline environments with built-in realistic clinical presets (Diabetic polypharmacy & Cardiology regimens).
 - Recognises common prescription abbreviations such as OD, BD, TDS, HS, PC and AC.
 - Produces structured medication schedules for caregiver review.
 - Keeps AI-generated medication information unverified until caregiver confirmation.

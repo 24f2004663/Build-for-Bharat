@@ -4,19 +4,26 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Camera,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   FileText,
   Pill,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { useDawaiSunao } from '@/context/DawaiSunaoContext';
 import { MealRelation, SupportedLanguage } from '@/types/domain';
 import { formatTime12h } from '@/lib/dateUtils';
 import { LANGUAGE_META, mealRelationLabel } from '@/lib/uiLabels';
+import { ParsedPrescriptionDraft } from '@/lib/prescriptionParser';
 
 const SAMPLE_PRESCRIPTION_NOTE =
   'Glimepiride 1mg - 1 tablet before food at 08:30 AM daily for blood sugar';
@@ -53,7 +60,21 @@ export default function MedicationSetupPage() {
   const [medErrors, setMedErrors] = useState<string[]>([]);
   const [medSuccess, setMedSuccess] = useState<string | null>(null);
 
-  // Optional prescription draft extractor
+  // Prescription Ingestion Mode (OCR vs Text)
+  const [ingestionTab, setIngestionTab] = useState<'ocr' | 'text'>('ocr');
+
+  // OCR state
+  const [ocrImagePreview, setOcrImagePreview] = useState<string | null>(null);
+  const [ocrFileName, setOcrFileName] = useState<string | null>(null);
+  const [ocrBase64, setOcrBase64] = useState<string | null>(null);
+  const [ocrMimeType, setOcrMimeType] = useState<string>('image/jpeg');
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrNotice, setOcrNotice] = useState<string | null>(null);
+  const [rawOcrText, setRawOcrText] = useState<string | null>(null);
+  const [showRawOcr, setShowRawOcr] = useState(false);
+  const [ocrMedications, setOcrMedications] = useState<ParsedPrescriptionDraft[]>([]);
+
+  // Optional prescription text draft extractor
   const [prescriptionText, setPrescriptionText] = useState('');
   const [draftLoading, setDraftLoading] = useState(false);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
@@ -135,6 +156,109 @@ export default function MedicationSetupPage() {
     setVerifiedByCaregiver(false);
   }
 
+  function populateFormFromDraft(draft: ParsedPrescriptionDraft) {
+    setMedName(draft.name);
+    setFriendlyLabel(draft.friendlyLabel);
+    setDosage(draft.dosage);
+    setScheduledTime(draft.scheduledTime);
+    setMealRelation(draft.mealRelation);
+    setVisualDescription(draft.visualDescription);
+    setVerificationNote(draft.rawOcrText ? 'Scanned from prescription photo OCR' : '');
+    // Safety invariant: extraction NEVER auto-verifies!
+    setVerifiedByCaregiver(false);
+  }
+
+  function handleQuickAddExtracted(draft: ParsedPrescriptionDraft) {
+    const result = addMedication({
+      patientId: activePatient.id,
+      name: draft.name,
+      friendlyLabel: draft.friendlyLabel,
+      dosage: draft.dosage,
+      scheduledTime: draft.scheduledTime,
+      mealRelation: draft.mealRelation,
+      visualDescription: draft.visualDescription,
+      verifiedByCaregiver: false, // Must remain unverified until caregiver checks!
+      verificationNote: 'Imported from Prescription Vision OCR',
+    });
+
+    if (result.ok) {
+      setMedSuccess(`Added "${draft.name}" as an unverified draft. Verify below to activate voice reminders.`);
+      // Remove from OCR list once added
+      setOcrMedications((prev) => prev.filter((m) => m.name !== draft.name));
+    }
+  }
+
+  function handleImageFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setOcrFileName(file.name);
+    setOcrMimeType(file.type || 'image/jpeg');
+    setOcrNotice(null);
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const dataUrl = event.target?.result as string;
+      setOcrImagePreview(dataUrl);
+      setOcrBase64(dataUrl);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleClearOcrImage() {
+    setOcrImagePreview(null);
+    setOcrFileName(null);
+    setOcrBase64(null);
+    setOcrMedications([]);
+    setRawOcrText(null);
+    setOcrNotice(null);
+  }
+
+  async function handleRunPrescriptionOcr(presetTag?: string) {
+    setOcrLoading(true);
+    setOcrNotice(null);
+    try {
+      const payload: { imageBase64?: string; mimeType?: string; samplePreset?: string } = {};
+      if (presetTag) {
+        payload.samplePreset = presetTag;
+      } else if (ocrBase64) {
+        payload.imageBase64 = ocrBase64;
+        payload.mimeType = ocrMimeType;
+      } else {
+        setOcrNotice('Please upload a prescription photo or click a sample prescription below.');
+        setOcrLoading(false);
+        return;
+      }
+
+      const response = await fetch('/api/prescription-ocr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        setOcrNotice('Prescription OCR scan failed. Please check image or enter details manually.');
+        return;
+      }
+
+      const data = await response.json();
+      if (data.medications && data.medications.length > 0) {
+        setOcrMedications(data.medications);
+        setRawOcrText(data.rawOcrText || null);
+        setOcrNotice(data.warning || `Successfully extracted ${data.medications.length} prescription medications.`);
+        
+        // Auto-select the first medicine into the form
+        const first = data.medications[0];
+        populateFormFromDraft(first);
+      } else {
+        setOcrNotice('No clear medicines identified in image. Try another photo or enter manually.');
+      }
+    } catch {
+      setOcrNotice('Network error during OCR processing. Please fill form manually.');
+    } finally {
+      setOcrLoading(false);
+    }
+  }
+
   async function handleExtractDraft() {
     if (!prescriptionText.trim()) {
       setDraftNotice('Paste a short prescription snippet first, or click "Load Sample Note".');
@@ -152,24 +276,8 @@ export default function MedicationSetupPage() {
         setDraftNotice('Could not extract draft fields; please enter fields manually.');
         return;
       }
-      const draft = (await response.json()) as {
-        name: string;
-        friendlyLabel: string;
-        dosage: string;
-        scheduledTime: string;
-        mealRelation: MealRelation;
-        visualDescription: string;
-        source: string;
-        warning: string;
-      };
-      setMedName(draft.name);
-      setFriendlyLabel(draft.friendlyLabel);
-      setDosage(draft.dosage);
-      setScheduledTime(draft.scheduledTime);
-      setMealRelation(draft.mealRelation);
-      setVisualDescription(draft.visualDescription);
-      // Safety invariant: extraction NEVER auto-verifies!
-      setVerifiedByCaregiver(false);
+      const draft = (await response.json()) as ParsedPrescriptionDraft;
+      populateFormFromDraft(draft);
       setDraftNotice(draft.warning);
     } catch {
       setDraftNotice('Network unavailable; please fill the medication form manually.');
@@ -223,42 +331,231 @@ export default function MedicationSetupPage() {
             </h2>
           </div>
 
-          {/* Optional Non-blocking Prescription Draft Helper */}
-          <div className="mb-5 rounded-xl border border-clinical-border bg-slate-50 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-clinical-ink">
-                <Sparkles className="h-3.5 w-3.5 text-clinical-lavender" aria-hidden="true" />
-                Optional Prescription Text Draft Helper
+          {/* PRESCRIPTION INGESTION SUITE: OCR + TEXT ASSISTANT */}
+          <div className="mb-5 rounded-xl border border-clinical-border bg-slate-50 p-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-2.5 mb-3">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-clinical-ink">
+                <Sparkles className="h-4 w-4 text-clinical-lavender" aria-hidden="true" />
+                Prescription Ingestion Suite
               </span>
-              <button
-                type="button"
-                onClick={() => setPrescriptionText(SAMPLE_PRESCRIPTION_NOTE)}
-                className="text-xs font-semibold text-clinical-blue hover:underline"
-              >
-                Load Sample Note
-              </button>
+              <div className="flex gap-1 rounded-lg bg-slate-200/70 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setIngestionTab('ocr')}
+                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    ingestionTab === 'ocr'
+                      ? 'bg-white text-clinical-blue shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                  Photo OCR
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIngestionTab('text')}
+                  className={`flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    ingestionTab === 'text'
+                      ? 'bg-white text-clinical-blue shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  Text Draft
+                </button>
+              </div>
             </div>
-            <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                aria-label="Optional prescription note text"
-                value={prescriptionText}
-                onChange={(e) => setPrescriptionText(e.target.value)}
-                placeholder="Paste prescription line, e.g. Metformin 500mg 1 tab after food 08:00 AM"
-                className="flex-1 rounded-lg border border-clinical-border bg-white px-3 py-2 text-xs text-clinical-ink focus:border-clinical-blue focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={draftLoading}
-                onClick={handleExtractDraft}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-clinical-border bg-white px-3 py-2 text-xs font-semibold text-clinical-ink hover:bg-slate-100 disabled:opacity-50"
-              >
-                <FileText className="h-3.5 w-3.5 text-clinical-lavender" aria-hidden="true" />
-                {draftLoading ? 'Drafting...' : 'Draft Fields'}
-              </button>
-            </div>
-            {draftNotice && (
-              <p className="mt-2 text-xs text-clinical-amber">{draftNotice}</p>
+
+            {/* TAB 1: PRESCRIPTION PHOTO OCR */}
+            {ingestionTab === 'ocr' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-600">Scan printed or handwritten doctor prescription:</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRunPrescriptionOcr('diabetic')}
+                      className="font-semibold text-clinical-blue hover:underline"
+                    >
+                      Sample 1: Diabetic Rx (3)
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRunPrescriptionOcr('cardio')}
+                      className="font-semibold text-clinical-blue hover:underline"
+                    >
+                      Sample 2: Cardio Rx (2)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Upload or Dropzone area */}
+                {!ocrImagePreview ? (
+                  <label className="flex flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-4 hover:border-clinical-blue cursor-pointer transition-colors">
+                    <Upload className="h-6 w-6 text-slate-400 mb-1" aria-hidden="true" />
+                    <span className="text-xs font-semibold text-clinical-ink">Click or Drag &amp; Drop Prescription Photo</span>
+                    <span className="text-[11px] text-slate-500 mt-0.5">Supports PNG, JPG, WebP up to 10MB</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleImageFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                ) : (
+                  <div className="rounded-lg border border-slate-200 bg-white p-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 overflow-hidden">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={ocrImagePreview}
+                        alt="Prescription preview"
+                        className="h-12 w-12 rounded object-cover border border-slate-200 shrink-0"
+                      />
+                      <div className="truncate">
+                        <p className="text-xs font-semibold text-clinical-ink truncate">{ocrFileName || 'prescription-sheet.jpg'}</p>
+                        <p className="text-[11px] text-slate-500">Ready for Vision OCR scan</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={ocrLoading}
+                        onClick={() => handleRunPrescriptionOcr()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-clinical-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                      >
+                        {ocrLoading ? (
+                          <>
+                            <RefreshCw className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            Scanning...
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
+                            Run Vision OCR
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearOcrImage}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-400 hover:text-red-500 hover:bg-red-50"
+                        title="Remove image"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Extracted Medications List */}
+                {ocrMedications.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-clinical-ink">
+                        Found {ocrMedications.length} Prescribed Medications:
+                      </span>
+                      <span className="text-[11px] text-clinical-amber font-semibold">
+                        Select to populate form · Unverified
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      {ocrMedications.map((med, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-center justify-between rounded-lg border border-slate-200 bg-white p-2.5 hover:border-clinical-blue transition-colors text-xs"
+                        >
+                          <div>
+                            <span className="font-bold text-clinical-ink">{med.name}</span>
+                            <span className="text-slate-500 ml-1.5">({med.friendlyLabel})</span>
+                            <div className="text-[11px] text-slate-600 mt-0.5">
+                              {med.dosage} · {formatTime12h(med.scheduledTime)} · {mealRelationLabel(med.mealRelation)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => populateFormFromDraft(med)}
+                              className="rounded border border-slate-300 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                            >
+                              Edit in Form
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddExtracted(med)}
+                              className="rounded bg-clinical-blue px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-800"
+                            >
+                              + Quick Add
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Raw OCR Text Accordion */}
+                    {rawOcrText && (
+                      <div className="mt-2 pt-2 border-t border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setShowRawOcr(!showRawOcr)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900"
+                        >
+                          {showRawOcr ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                          {showRawOcr ? 'Hide Raw OCR Text' : 'View Raw OCR Transcript'}
+                        </button>
+                        {showRawOcr && (
+                          <pre className="mt-1.5 p-2 rounded bg-white border border-slate-200 text-[10px] text-slate-700 font-mono overflow-x-auto whitespace-pre-wrap">
+                            {rawOcrText}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {ocrNotice && (
+                  <p className="text-xs text-clinical-amber font-medium">{ocrNotice}</p>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: TEXT / SPOKEN NOTE HELPER */}
+            {ingestionTab === 'text' && (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-slate-600">Paste doctor note or prescription line:</span>
+                  <button
+                    type="button"
+                    onClick={() => setPrescriptionText(SAMPLE_PRESCRIPTION_NOTE)}
+                    className="text-xs font-semibold text-clinical-blue hover:underline"
+                  >
+                    Load Sample Note
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    aria-label="Optional prescription note text"
+                    value={prescriptionText}
+                    onChange={(e) => setPrescriptionText(e.target.value)}
+                    placeholder="Paste prescription line, e.g. Metformin 500mg 1 tab after food 08:00 AM"
+                    className="flex-1 rounded-lg border border-clinical-border bg-white px-3 py-2 text-xs text-clinical-ink focus:border-clinical-blue focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={draftLoading}
+                    onClick={handleExtractDraft}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-clinical-border bg-white px-3 py-2 text-xs font-semibold text-clinical-ink hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-clinical-lavender" aria-hidden="true" />
+                    {draftLoading ? 'Drafting...' : 'Draft Fields'}
+                  </button>
+                </div>
+                {draftNotice && (
+                  <p className="mt-2 text-xs text-clinical-amber">{draftNotice}</p>
+                )}
+              </div>
             )}
           </div>
 

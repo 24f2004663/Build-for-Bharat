@@ -187,8 +187,6 @@ export async function POST(request: NextRequest) {
       clearTimeout(timer);
 
       if (!response.ok) {
-        const errorText = await response.text();
-        lastErrorDetail = `Gemini ${model} returned ${response.status}: ${errorText.slice(0, 150)}`;
         continue; // Try next model
       }
 
@@ -202,7 +200,6 @@ export async function POST(request: NextRequest) {
 
       const rawJson = geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
       if (!rawJson) {
-        lastErrorDetail = `Gemini ${model} returned empty response`;
         continue;
       }
 
